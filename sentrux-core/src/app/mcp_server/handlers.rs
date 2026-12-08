@@ -289,38 +289,53 @@ pub fn check_rules_def() -> ToolDef {
     }
 }
 
-fn handle_check_rules(_args: &Value, tier: &Tier, state: &mut McpState) -> Result<Value, String> {
+fn handle_check_rules(_args: &Value, _tier: &Tier, state: &mut McpState) -> Result<Value, String> {
     let root = state.scan_root.as_ref().ok_or("No scan root. Call 'scan' first.")?;
     let h = state.cached_health.as_ref().ok_or("No scan data. Call 'scan' first.")?;
     let a = state.cached_arch.as_ref().ok_or("No scan data. Call 'scan' first.")?;
     let snap = state.cached_snapshot.as_ref().ok_or("No scan data. Call 'scan' first.")?;
 
-    let mut config = crate::metrics::rules::RulesConfig::try_load(root)
+    let config = crate::metrics::rules::RulesConfig::try_load(root)
         .ok_or_else(|| format!(
             "No rules file found at {}/.sentrux/rules.toml. Create one to define architectural constraints.",
             root.display()
         ))?;
 
+    Ok(check_rules_with_config(
+        config, h, a, &snap.import_graph,
+        crate::pro_registry::has(crate::pro_registry::ProFeature::UnlimitedRules),
+    ))
+}
+
+fn check_rules_with_config(
+    mut config: crate::metrics::rules::RulesConfig,
+    h: &metrics::HealthReport,
+    a: &arch::ArchReport,
+    edges: &[crate::core::types::ImportEdge],
+    unlimited_rules: bool,
+) -> Value {
     // Free tier: max 3 rules (constraints count as 1 if any thresholds set,
     // plus layers and boundaries each count as 1 rule).
     let total_rules = config.constraints.count_active()
         + config.layers.len()
         + config.boundaries.len();
-    let truncated = if !crate::pro_registry::has(crate::pro_registry::ProFeature::UnlimitedRules) && total_rules > 3 {
+    let (omitted_layers, omitted_boundaries) = if !unlimited_rules && total_rules > 3 {
         // Keep constraints (1 rule) + first 2 of layers/boundaries
         let mut remaining = 3usize.saturating_sub(if config.constraints.count_active() > 0 { 1 } else { 0 });
-        config.layers.truncate(remaining.min(config.layers.len()));
+        let omitted_layers = config.layers.split_off(remaining.min(config.layers.len()));
         remaining = remaining.saturating_sub(config.layers.len());
-        config.boundaries.truncate(remaining.min(config.boundaries.len()));
-        true
+        let omitted_boundaries = config.boundaries.split_off(remaining.min(config.boundaries.len()));
+        (omitted_layers, omitted_boundaries)
     } else {
-        false
+        (Vec::new(), Vec::new())
     };
+    let truncated = !omitted_layers.is_empty() || !omitted_boundaries.is_empty();
 
-    let result = crate::metrics::rules::check_rules(&config, h, a, &snap.import_graph);
+    let result = crate::metrics::rules::check_rules(&config, h, a, edges);
 
     let mut response = json!({
-        "pass": result.passed,
+        "pass": result.passed && !truncated,
+        "complete": !truncated,
         "rules_checked": result.rules_checked,
         "violation_count": result.violations.len(),
         "violations": result.violations.iter().map(|v| json!({
@@ -329,15 +344,98 @@ fn handle_check_rules(_args: &Value, tier: &Tier, state: &mut McpState) -> Resul
             "message": v.message,
             "files": v.files
         })).collect::<Vec<_>>(),
-        "summary": if result.passed { "✓ All architectural rules pass" }
-            else { "✗ Architectural rule violations detected" }
+        "summary": if truncated {
+            format!("✗ Incomplete architecture check: {} layer(s) and {} boundary rule(s) not checked; {} violation(s) found",
+                omitted_layers.len(), omitted_boundaries.len(), result.violations.len())
+        } else if result.passed { "✓ All architectural rules pass".to_string() }
+            else { "✗ Architectural rule violations detected".to_string() }
     });
     if truncated {
         response["truncated"] = json!({
             "total_rules_defined": total_rules,
+            "config_entries_checked": total_rules - omitted_layers.len() - omitted_boundaries.len(),
             "rules_checked": result.rules_checked,
+            "omitted_layers": omitted_layers.iter().map(|layer| &layer.name).collect::<Vec<_>>(),
+            "omitted_boundaries": omitted_boundaries.iter().map(|rule| json!({
+                "from": rule.from,
+                "to": rule.to
+            })).collect::<Vec<_>>(),
             "message": "Checking up to 3 rules. More available with sentrux Pro: https://github.com/sentrux/sentrux"
         });
     }
-    Ok(response)
+    response
+}
+
+#[cfg(test)]
+mod check_rules_tests {
+    use super::*;
+    use crate::metrics::test_helpers::{edge, file, snap_with_edges};
+
+    #[test]
+    fn incomplete_free_check_cannot_pass() {
+        let config = toml::from_str(r#"
+[[layers]]
+name = "front"
+paths = ["src/front/**"]
+order = 1
+[[layers]]
+name = "middle_a"
+paths = ["src/middle_a/**"]
+order = 2
+[[layers]]
+name = "middle_b"
+paths = ["src/middle_b/**"]
+order = 3
+[[layers]]
+name = "late"
+paths = ["src/late/**"]
+order = 4
+[[boundaries]]
+from = "src/late/**"
+to = "src/front/**"
+"#).unwrap();
+        let edges = vec![edge("src/late/a.rs", "src/front/a.rs")];
+        let snap = snap_with_edges(edges.clone(), vec![file("src/late/a.rs"), file("src/front/a.rs")]);
+        let health = metrics::compute_health(&snap);
+        let arch_report = arch::compute_arch(&snap);
+
+        assert!(!metrics::rules::check_rules(&config, &health, &arch_report, &edges).passed);
+        let free = check_rules_with_config(config.clone(), &health, &arch_report, &edges, false);
+        assert_eq!(free["pass"], false);
+        assert_eq!(free["complete"], false);
+        assert_eq!(free["violation_count"], 0);
+        assert_eq!(free["truncated"]["total_rules_defined"], 5);
+        assert_eq!(free["truncated"]["config_entries_checked"], 3);
+        assert_eq!(free["truncated"]["omitted_layers"], json!(["late"]));
+        assert_eq!(free["truncated"]["omitted_boundaries"], json!([{
+            "from": "src/late/**", "to": "src/front/**"
+        }]));
+        assert!(free["summary"].as_str().unwrap().contains("Incomplete"));
+
+        let unlimited = check_rules_with_config(config, &health, &arch_report, &edges, true);
+        assert_eq!(unlimited["complete"], true);
+        assert_eq!(unlimited["pass"], false);
+        assert!(unlimited.get("truncated").is_none());
+        assert!(unlimited["violation_count"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn no_truncation_marker_when_all_constraints_are_checked() {
+        let config = toml::from_str(r#"
+[constraints]
+max_cycles = 999
+max_cc = 999
+max_file_lines = 9999
+max_fn_lines = 9999
+"#).unwrap();
+        let snap = snap_with_edges(Vec::new(), vec![file("src/main.rs")]);
+        let health = metrics::compute_health(&snap);
+        let arch_report = arch::compute_arch(&snap);
+
+        let response = check_rules_with_config(config, &health, &arch_report, &[], false);
+        assert_eq!(response["pass"], true);
+        assert_eq!(response["complete"], true);
+        assert!(response.get("truncated").is_none());
+        assert_eq!(response["rules_checked"], 4);
+    }
 }
