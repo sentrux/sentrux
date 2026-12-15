@@ -34,19 +34,25 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// Stores the latest available version if newer than current.
 static LATEST_VERSION: Mutex<Option<String>> = Mutex::new(None);
 
+fn newer_than_current(version: &str) -> bool {
+    is_newer(env!("CARGO_PKG_VERSION"), version)
+}
+
 /// Check if a newer version is available. Returns Some(version_string).
 pub fn available_update() -> Option<String> {
     // Try memory first
     if let Ok(guard) = LATEST_VERSION.lock() {
         if let Some(v) = guard.as_ref() {
-            return Some(v.clone());
+            if newer_than_current(v) {
+                return Some(v.clone());
+            }
         }
     }
     // Try disk cache
     if let Some(path) = latest_version_cache_path() {
         if let Ok(v) = std::fs::read_to_string(&path) {
             let v = v.trim().to_string();
-            if !v.is_empty() {
+            if !v.is_empty() && newer_than_current(&v) {
                 if let Ok(mut guard) = LATEST_VERSION.lock() {
                     *guard = Some(v.clone());
                 }
@@ -441,6 +447,14 @@ mod tests {
         assert!(is_newer("0.2.0", "1.0.0"));
         assert!(!is_newer("0.2.0", "0.2.0"));
         assert!(!is_newer("0.2.0", "0.1.9"));
+    }
+
+    #[test]
+    fn test_cached_update_must_be_newer_than_current() {
+        assert!(!newer_than_current(env!("CARGO_PKG_VERSION")));
+        assert!(!newer_than_current("0.0.1"));
+        assert!(newer_than_current("999.0.0"));
+        assert!(newer_than_current("v999.0.0"));
     }
 
     #[test]
