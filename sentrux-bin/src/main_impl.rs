@@ -179,13 +179,15 @@ pub fn run() -> eframe::Result<()> {
     // Initialize license + Pro plugin (reads ~/.sentrux/license.key, loads pro.dylib if valid)
     sentrux_core::license::init();
 
-    // Step 1: Download missing grammar binaries (may overwrite configs with old versions)
-    ensure_grammars_installed();
+    with_plugin_lock(|| {
+        // Step 1: Download missing grammar binaries (may overwrite configs with old versions)
+        ensure_grammars_installed();
 
-    // Step 2: Sync embedded plugin configs LAST — always wins over downloaded configs.
-    // This ensures configs match the binary version even if the grammar tarball
-    // included old plugin.toml/tags.scm files.
-    sentrux_core::analysis::plugin::sync_embedded_plugins();
+        // Step 2: Sync embedded plugin configs LAST — always wins over downloaded configs.
+        // This ensures configs match the binary version even if the grammar tarball
+        // included old plugin.toml/tags.scm files.
+        sentrux_core::analysis::plugin::sync_embedded_plugins();
+    });
 
     // Non-blocking update check (once per day, background thread)
     app::update_check::check_for_updates_async(env!("CARGO_PKG_VERSION"));
@@ -703,8 +705,10 @@ fn plugin_validate(dir: &str) {
 }
 
 fn plugin_add_standard() {
-    sentrux_core::analysis::plugin::sync_embedded_plugins();
-    ensure_grammars_installed();
+    with_plugin_lock(|| {
+        sentrux_core::analysis::plugin::sync_embedded_plugins();
+        ensure_grammars_installed();
+    });
     println!("Done. All plugins synced from embedded data.");
 }
 
@@ -963,6 +967,11 @@ fn cli_scan_limits() -> analysis::scanner::common::ScanLimits {
 ///   This function downloads that ONE file and extracts all grammars at once.
 ///
 /// Handles: first launch, upgrade, accidental deletion.
+fn with_plugin_lock(f: impl FnOnce()) {
+    let _guard = sentrux_core::analysis::plugin::lock_plugin_dir();
+    f();
+}
+
 fn ensure_grammars_installed() {
     // CI sets this to prevent overwriting already-installed grammars
     // with a 404 from a version tag that doesn't have grammar assets yet
@@ -996,7 +1005,7 @@ fn ensure_grammars_installed() {
     let url = format!(
         "https://github.com/sentrux/sentrux/releases/download/v{version}/grammars-{platform_key}.tar.gz"
     );
-    let tarball = dir.join("grammars.tar.gz");
+    let tarball = dir.join(format!("grammars-{}.tar.gz", std::process::id()));
 
     eprintln!();
     eprintln!("  Downloading language grammars for v{version}...");
