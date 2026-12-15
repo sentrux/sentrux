@@ -67,3 +67,38 @@ pub fn sync_embedded_plugins() {
         }
     }
 }
+
+/// Acquire an exclusive advisory lock for plugin directory mutations.
+/// Hold the returned file for as long as writes are in progress.
+pub fn lock_plugin_dir() -> Option<std::fs::File> {
+    let dir = plugins_dir()?;
+    lock_plugin_dir_at(&dir)
+}
+
+fn lock_plugin_dir_at(dir: &std::path::Path) -> Option<std::fs::File> {
+    let _ = std::fs::create_dir_all(dir);
+    let lock_file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .open(dir.join(".sync.lock"))
+        .ok()?;
+    if lock_file.lock().is_err() {
+        return None;
+    }
+    Some(lock_file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lock_plugin_dir_creates_and_holds_lock_file() {
+        let dir = std::env::temp_dir().join(format!("sentrux_lock_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let guard = lock_plugin_dir_at(&dir).expect("plugin lock should be acquired");
+        assert!(dir.join(".sync.lock").is_file());
+        drop(guard);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
