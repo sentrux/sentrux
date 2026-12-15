@@ -1004,9 +1004,7 @@ fn ensure_grammars_installed() {
     eprint!("  [░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░]   0%");
     let _ = std::io::Write::flush(&mut std::io::stderr());
 
-    let ok = std::process::Command::new("curl")
-        .args(["-fsSL", "--progress-bar", &url, "-o"])
-        .arg(&tarball)
+    let ok = grammar_download_command(&url, &tarball)
         .stderr(std::process::Stdio::inherit()) // Show curl progress
         .stdout(std::process::Stdio::null())
         .status()
@@ -1040,4 +1038,44 @@ fn ensure_grammars_installed() {
         eprintln!("  URL: {url}");
     }
     eprintln!();
+}
+
+fn grammar_download_command(url: &str, tarball: &std::path::Path) -> std::process::Command {
+    let mut cmd = std::process::Command::new("curl");
+    cmd.args([
+        "-fsSL",
+        "--connect-timeout",
+        "10",
+        "--max-time",
+        "60",
+        "--progress-bar",
+        url,
+        "-o",
+    ])
+    .arg(tarball);
+    cmd
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grammar_download_has_timeouts() {
+        let cmd = grammar_download_command(
+            "https://example.com/grammars.tar.gz",
+            std::path::Path::new("/tmp/grammars.tar.gz"),
+        );
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let max_time = args.iter().position(|a| a == "--max-time").unwrap();
+        assert_eq!(args.get(max_time + 1).map(String::as_str), Some("60"));
+        let connect_timeout = args
+            .iter()
+            .position(|a| a == "--connect-timeout")
+            .unwrap();
+        assert_eq!(args.get(connect_timeout + 1).map(String::as_str), Some("10"));
+    }
 }
