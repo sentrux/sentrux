@@ -27,7 +27,7 @@
 //! Respects `sentrux analytics off` (writes ~/.sentrux/telemetry_opt_out).
 //! Respects SENTRUX_DEV=1 to tag pings as internal/dev traffic.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -209,26 +209,33 @@ fn load_pending_from_disk() -> TelemetrySnapshot {
 /// Record a scan event (called from scanner).
 pub fn record_scan(file_count: u32, quality_signal: f64) {
     let q = (quality_signal * 10000.0).round() as u32;
-    if let Ok(mut state) = TELEMETRY_LOCK.lock() {
+    record_event_if_enabled(is_opted_out(), |state| {
         state.scans += 1;
         state.files = file_count;
         state.grade = q;
-        state.persist();
-    }
+    });
 }
 
 /// Record an MCP tool call.
 pub fn record_mcp_call() {
-    if let Ok(mut state) = TELEMETRY_LOCK.lock() {
+    record_event_if_enabled(is_opted_out(), |state| {
         state.mcp_calls += 1;
-        state.persist();
-    }
+    });
 }
 
 /// Record a gate run.
 pub fn record_gate_run() {
-    if let Ok(mut state) = TELEMETRY_LOCK.lock() {
+    record_event_if_enabled(is_opted_out(), |state| {
         state.gate_runs += 1;
+    });
+}
+
+fn record_event_if_enabled(opted_out: bool, update: impl FnOnce(&mut TelemetryState)) {
+    if opted_out {
+        return;
+    }
+    if let Ok(mut state) = TELEMETRY_LOCK.lock() {
+        update(&mut state);
         state.persist();
     }
 }
@@ -241,10 +248,8 @@ fn cache_path() -> Option<PathBuf> {
 
 fn should_check() -> bool {
     // Respect opt-out file (set by `sentrux analytics off`)
-    if let Some(opt_out) = dirs::home_dir().map(|h| h.join(".sentrux").join("telemetry_opt_out")) {
-        if opt_out.exists() {
-            return false;
-        }
+    if is_opted_out() {
+        return false;
     }
     let path = match cache_path() {
         Some(p) => p,
@@ -261,6 +266,14 @@ fn should_check() -> bool {
         }
         Err(_) => true,
     }
+}
+
+fn opted_out_at(home: &Path) -> bool {
+    home.join(".sentrux").join("telemetry_opt_out").exists()
+}
+
+fn is_opted_out() -> bool {
+    dirs::home_dir().is_some_and(|home| opted_out_at(&home))
 }
 
 fn save_check_timestamp() {
@@ -452,6 +465,22 @@ mod tests {
         // Can't assert exact value since tests share state,
         // but files/grade are set (not additive)
         drop(state);
+    }
+
+    #[test]
+    fn test_opted_out_marker_is_detected() {
+        let dir = std::env::temp_dir().join(format!("sentrux_test_optout_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!opted_out_at(&dir));
+        std::fs::create_dir_all(dir.join(".sentrux")).unwrap();
+        std::fs::write(dir.join(".sentrux").join("telemetry_opt_out"), "").unwrap();
+        assert!(opted_out_at(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_opted_out_skips_recording() {
+        record_event_if_enabled(true, |_| panic!("recorded while telemetry is opted out"));
     }
 
     #[test]
