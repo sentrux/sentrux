@@ -10,6 +10,12 @@ color_rgb = [80, 130, 200]
 author = "sentrux"
 license = "MIT"
 
+[grammar]
+source = "https://github.com/vlang/v-analyzer"
+ref = "master"
+symbol_name = "v"
+abi_version = 14
+
 [queries]
 capabilities = ["functions", "classes", "imports"]
 

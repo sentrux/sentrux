@@ -128,3 +128,21 @@ impl PluginManifest {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analysis::plugin::embedded::EMBEDDED_PLUGINS;
+
+    #[test]
+    fn embedded_manifests_parse_and_satisfy_query_capabilities() {
+        for (name, toml, query_src) in EMBEDDED_PLUGINS {
+            let manifest: PluginManifest = toml::from_str(toml)
+                .unwrap_or_else(|e| panic!("failed to parse {name}/plugin.toml: {e}"));
+
+            manifest
+                .validate_query_captures(query_src)
+                .unwrap_or_else(|e| panic!("{name} has invalid queries: {e}"));
+        }
+    }
+}
