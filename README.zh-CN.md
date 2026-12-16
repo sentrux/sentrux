@@ -211,7 +211,7 @@ Agent: session_end()
 ```toml
 [constraints]
 max_cycles = 0
-max_coupling = "B"
+max_coupling_score = 0.35
 max_cc = 25
 no_god_files = true
 

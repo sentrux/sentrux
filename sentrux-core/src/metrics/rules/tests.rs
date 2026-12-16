@@ -94,6 +94,19 @@ reason = "Renderer must not know about scanning"
         assert_eq!(config.boundaries[0].reason, "Renderer must not know about scanning");
     }
 
+    #[test]
+    fn reject_unknown_rule_keys() {
+        let err = toml::from_str::<RulesConfig>("[constraints]\nmax_coupling = \"B\"\n")
+            .expect_err("unknown keys must not be silently ignored");
+        let message = err.to_string();
+        assert!(message.contains("unknown field") && message.contains("max_coupling"),
+            "error should name the unknown key, got: {message}");
+
+        let config: RulesConfig = toml::from_str("[constraints]\nmax_coupling_score = 0.35\n")
+            .expect("documented constraint key should parse");
+        assert_eq!(config.constraints.max_coupling_score, Some(0.35));
+    }
+
     // ── Glob matching ──
 
     #[test]

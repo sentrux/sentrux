@@ -210,7 +210,7 @@ Define architectural constraints. Enforce them in CI. Let the agent know the bou
 ```toml
 [constraints]
 max_cycles = 0
-max_coupling = "B"
+max_coupling_score = 0.35
 max_cc = 25
 no_god_files = true
 
