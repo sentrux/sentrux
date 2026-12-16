@@ -256,21 +256,24 @@ pub(crate) fn glob_match(pattern: &str, path: &str) -> bool {
 
     // Handle `dir/**/*` — match files at any depth under dir (check before `/*`)
     if let Some(prefix) = pattern.strip_suffix("/**/*") {
-        return path.starts_with(prefix) && path.len() > prefix.len();
+        return path
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with('/') && rest.len() > 1);
     }
 
     // Handle `dir/**` — match files at any depth under dir
     if let Some(prefix) = pattern.strip_suffix("/**") {
-        return path.starts_with(prefix) && path.len() > prefix.len();
+        return path
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with('/') && rest.len() > 1);
     }
 
     // Handle `dir/*` — match files directly in dir
     if let Some(prefix) = pattern.strip_suffix("/*") {
-        if let Some(rest) = path.strip_prefix(prefix) {
-            let rest = rest.strip_prefix('/').unwrap_or(rest);
-            return !rest.contains('/');
-        }
-        return false;
+        return path.strip_prefix(prefix).is_some_and(|rest| {
+            rest.strip_prefix('/')
+                .is_some_and(|name| !name.is_empty() && !name.contains('/'))
+        });
     }
 
     // Handle `*.ext` — match by extension anywhere
