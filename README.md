@@ -73,7 +73,7 @@ Pure Rust. Single binary. No runtime dependencies. **52 languages** via tree-sit
 ```bash
 sentrux                    # open the GUI — live treemap of your project
 sentrux /path/to/project   # open GUI scanning a specific directory
-sentrux check .            # check rules (CI-friendly, exits 0 or 1)
+sentrux check .            # check rules (CI-friendly, exits 0 pass, 1 violations, 2 unable to check)
 sentrux gate --save .      # save baseline before agent session
 sentrux gate .             # compare after — catches degradation
 ```
