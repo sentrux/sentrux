@@ -209,6 +209,37 @@ mod tests {
         assert_eq!(report.max_depth, 1, "should compute depth from root nodes when no entry points");
     }
 
+    // ── Depth: entry points must not hide longer root-started chains ──
+    #[test]
+    fn entry_points_do_not_hide_longer_root_chains() {
+        use crate::core::types::EntryPoint;
+        let edges = vec![
+            edge("src/a.rs", "src/b.rs"),
+            edge("src/b.rs", "src/c.rs"),
+            edge("src/c.rs", "src/d.rs"),
+            edge("web/page.tsx", "web/component.tsx"),
+        ];
+        let mut snap = snap_with_edges(
+            edges,
+            vec![
+                file("src/a.rs"),
+                file("src/b.rs"),
+                file("src/c.rs"),
+                file("src/d.rs"),
+                file("web/page.tsx"),
+                file("web/component.tsx"),
+            ],
+        );
+        snap.entry_points = vec![EntryPoint {
+            file: "web/page.tsx".to_string(),
+            func: "Page".to_string(),
+            lang: "typescript".to_string(),
+            confidence: "high".to_string(),
+        }];
+        let report = compute_health(&snap);
+        assert_eq!(report.max_depth, 3, "longest chain from any root should win");
+    }
+
     // ── Comment ratio: simple ratio ──
     #[test]
     fn comment_ratio_computed() {
