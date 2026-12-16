@@ -47,6 +47,9 @@ pub(super) struct ResolveEnv<'a> {
     pub suffix_index: &'a SuffixIndex<'a>,
     pub known_files: &'a HashSet<&'a str>,
     pub exts: &'a [&'a str],
+    /// Language of every indexed file, used to avoid cross-language
+    /// suffix matches after prefix stripping.
+    pub file_langs: &'a HashMap<&'a str, &'a str>,
     /// Whether the importing language treats directories as packages.
     /// When true, a single-segment import matching multiple files in the same
     /// directory is CORRECT (they're all part of one package).
@@ -80,19 +83,39 @@ pub(super) fn try_suffix_resolve(
     env: &ResolveEnv<'_>,
     file_dir_str: &str,
     file_dir: &Path,
+    source_lang: &str,
 ) -> Option<String> {
     // Fast path: module-qualified imports — strip the module prefix first
     // so we jump straight to the local path instead of progressive stripping.
     if !env.suffix_index.module_prefixes.is_empty() {
         if let Some(local_path) = strip_module_prefix(specifier, &env.suffix_index.module_prefixes) {
             // Try the module-stripped path through the suffix index
-            if let Some(result) = try_suffix_resolve_inner(&local_path, env, file_dir_str, file_dir) {
+            if let Some(result) = try_suffix_resolve_inner(&local_path, env, file_dir_str, file_dir, source_lang) {
                 return Some(result);
             }
         }
     }
 
-    try_suffix_resolve_inner(specifier, env, file_dir_str, file_dir)
+    try_suffix_resolve_inner(specifier, env, file_dir_str, file_dir, source_lang)
+}
+
+/// Keep suffix-index candidates in the importer's language. If no candidate
+/// carries language metadata, preserve the old unfiltered behavior.
+fn same_language_candidates<'a>(
+    candidates: &[&'a str],
+    env: &ResolveEnv<'_>,
+    source_lang: &str,
+) -> Vec<&'a str> {
+    if source_lang.is_empty()
+        || candidates.iter().all(|file| !env.file_langs.contains_key(file))
+    {
+        return candidates.to_vec();
+    }
+    candidates
+        .iter()
+        .copied()
+        .filter(|file| env.file_langs.get(file).is_some_and(|lang| *lang == source_lang))
+        .collect()
 }
 
 /// Inner suffix resolve: progressive left-prefix stripping against the suffix index.
@@ -101,6 +124,7 @@ fn try_suffix_resolve_inner(
     env: &ResolveEnv<'_>,
     file_dir_str: &str,
     file_dir: &Path,
+    source_lang: &str,
 ) -> Option<String> {
     let stripped = specifier.rfind('.').map(|i| &specifier[..i]);
     let specs: &[&str] = if let Some(s) = stripped {
@@ -117,11 +141,15 @@ fn try_suffix_resolve_inner(
         let mut remainder = spec;
         while remainder.contains('/') {
             if let Some(candidates) = env.suffix_index.index.get(remainder) {
-                return Some(pick_closest(candidates, file_dir_str).to_string());
+                let candidates = same_language_candidates(candidates, env, source_lang);
+                if !candidates.is_empty() {
+                    return Some(pick_closest(&candidates, file_dir_str).to_string());
+                }
             }
             remainder = &remainder[remainder.find('/').unwrap() + 1..];
         }
         if let Some(candidates) = env.suffix_index.index.get(remainder) {
+            let candidates = same_language_candidates(candidates, env, source_lang);
             if candidates.len() == 1 {
                 return Some(candidates[0].to_string());
             }
@@ -129,7 +157,7 @@ fn try_suffix_resolve_inner(
             // import matching multiple files is CORRECT — they're all part of
             // the same package directory. Use pick_closest to select one.
             if env.directory_is_package && !candidates.is_empty() {
-                return Some(pick_closest(candidates, file_dir_str).to_string());
+                return Some(pick_closest(&candidates, file_dir_str).to_string());
             }
         }
         if let Some(found) = try_resolve_name(remainder, file_dir, env.known_files, env.exts) {

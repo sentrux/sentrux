@@ -550,4 +550,44 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn python_third_party_suffix_does_not_match_typescript_file() {
+        let tmp = std::env::temp_dir().join("sentrux_test_cross_lang_suffix");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let files = vec![
+            make_file("main.py", "main.py", "python",
+                Some(StructuralAnalysis {
+                    functions: None, cls: None, co: None, tags: None, comment_lines: None,
+                    imp: Some(vec!["requests/adapters".to_string()]),
+                }),
+            ),
+            make_file("index.ts", "app/adapters/index.ts", "typescript", None),
+        ];
+        let refs: Vec<&FileNode> = files.iter().collect();
+        let gr = build_graphs(&refs, Some(&tmp), 5);
+        assert!(gr.import_edges.is_empty(),
+            "third-party Python import must not resolve to a TypeScript suffix, got {:?}",
+            gr.import_edges);
+
+        // With a same-language candidate, the suffix still resolves.
+        let files = vec![
+            make_file("main.py", "main.py", "python",
+                Some(StructuralAnalysis {
+                    functions: None, cls: None, co: None, tags: None, comment_lines: None,
+                    imp: Some(vec!["requests/adapters".to_string()]),
+                }),
+            ),
+            make_file("index.ts", "app/adapters/index.ts", "typescript", None),
+            make_file("adapters.py", "pkg/adapters.py", "python", None),
+        ];
+        let refs: Vec<&FileNode> = files.iter().collect();
+        let gr = build_graphs(&refs, Some(&tmp), 5);
+        assert_eq!(gr.import_edges.len(), 1, "got {:?}", gr.import_edges);
+        assert_eq!(gr.import_edges[0].to_file, "pkg/adapters.py");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }
