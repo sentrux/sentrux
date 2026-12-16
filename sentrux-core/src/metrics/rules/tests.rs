@@ -104,6 +104,21 @@ reason = "Renderer must not know about scanning"
     }
 
     #[test]
+    fn glob_patterns_do_not_match_sibling_prefixes() {
+        assert!(!glob_match("ui/**", "ui-preview/x.ts"));
+        assert!(!glob_match("ui/**/*", "ui-preview/x.ts"));
+        assert!(!glob_match("ui/*", "ui-preview.ts"));
+        assert!(glob_match("ui/**", "ui/x.ts"));
+        assert!(glob_match("ui/**", "ui/sub/x.ts"));
+        assert!(glob_match("ui/**/*", "ui/x.ts"));
+        assert!(glob_match("ui/**/*", "ui/sub/x.ts"));
+        assert!(glob_match("ui/*", "ui/x.ts"));
+        assert!(!glob_match("ui/**", "ui/"));
+        assert!(!glob_match("ui/**/*", "ui/"));
+        assert!(!glob_match("ui/*", "ui/"));
+    }
+
+    #[test]
     fn glob_doublestar_matches_any_depth() {
         assert!(glob_match("src/ui/**", "src/ui/panel.rs"));
         assert!(glob_match("src/ui/**", "src/ui/sub/deep.rs"));
