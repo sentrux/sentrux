@@ -35,6 +35,7 @@ use std::path::Path;
 /// max_cc = 25              # more lenient for Rust match arms
 /// ```
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RulesConfig {
     /// Structural constraints (thresholds on existing metrics).
     #[serde(default)]
@@ -56,6 +57,7 @@ pub struct RulesConfig {
 
 /// Per-language section in rules.toml.
 #[derive(Debug, Clone, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct LanguageConstraints {
     /// Language-specific constraint overrides.
     #[serde(default)]
@@ -76,6 +78,7 @@ impl RulesConfig {
 
 /// A named layer with glob patterns for file matching.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LayerDef {
     /// Layer name (e.g., "presentation", "domain", "infrastructure").
     pub name: String,
@@ -88,6 +91,7 @@ pub struct LayerDef {
 
 /// Deny rule: files matching `from` must not import files matching `to`.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BoundaryRule {
     /// Glob pattern for source files.
     pub from: String,

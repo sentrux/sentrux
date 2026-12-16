@@ -14,6 +14,7 @@ use serde::Deserialize;
 ///   1. Root cause gates — minimum per-dimension scores (0.0-1.0)
 ///   2. Specific limits — hard engineering constraints on individual metrics
 #[derive(Debug, Clone, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct Constraints {
     // ── Root cause gates (minimum scores, 0.0-1.0) ──
     /// Required minimum quality signal (geometric mean of 5 root causes)
