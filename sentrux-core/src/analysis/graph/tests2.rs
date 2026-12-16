@@ -418,6 +418,30 @@ mod tests {
     }
 
     #[test]
+    fn rust_external_single_item_use_does_not_match_local_file() {
+        let tmp = std::env::temp_dir().join("sentrux_test_rust_external_single_use");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("src")).unwrap();
+        std::fs::write(tmp.join("Cargo.toml"), "[package]\nname = \"sample\"").unwrap();
+
+        let files = vec![
+            make_file("main.rs", "src/main.rs", "rust",
+                Some(StructuralAnalysis {
+                    functions: None, cls: None, co: None, tags: None, comment_lines: None,
+                    imp: Some(vec!["anyhow/Result".to_string()]),
+                }),
+            ),
+            make_file("anyhow.rs", "src/anyhow.rs", "rust", None),
+        ];
+        let refs: Vec<&FileNode> = files.iter().collect();
+        let gr = build_graphs(&refs, Some(&tmp), 5);
+        assert_eq!(gr.import_edges.len(), 0,
+            "external crate item must not fall back to local anyhow.rs, got {:?}", gr.import_edges);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
     fn html_links_to_css() {
         let tmp = std::env::temp_dir().join("sentrux_test_html_css");
         let _ = std::fs::remove_dir_all(&tmp);

@@ -867,7 +867,10 @@ fn resolve_module_import(
         let profile = crate::analysis::lang_registry::profile(lang);
         if profile.semantics.import_ast.path_separator == "::" {
             if let Some((parent, _)) = specifier.rsplit_once('/') {
-                if !parent.is_empty() {
+                // Require a crate/root prefix as well so external single-item
+                // imports like `anyhow::Result` cannot suffix-match a local
+                // `anyhow.rs` through the parent path `anyhow`.
+                if parent.contains('/') {
                     if let Some(found) = try_suffix_resolve(parent, env, file_dir_str, file_dir) {
                         return Some(found);
                     }
