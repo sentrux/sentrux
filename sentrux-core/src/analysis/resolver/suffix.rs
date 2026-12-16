@@ -828,9 +828,21 @@ fn resolve_module_import(
     specifier: &str,
     file_dir: &Path,
     env: &ResolveEnv<'_>,
-    _lang: &str,
+    lang: &str,
 ) -> Option<String> {
     if specifier.is_empty() {
+        return None;
+    }
+
+    // Rust standard-library roots can never resolve to a workspace file, even
+    // when the workspace has a module with the same name (e.g. process.rs).
+    let profile = crate::analysis::lang_registry::profile(lang);
+    if profile.semantics.import_ast.path_separator == "::"
+        && specifier
+            .split('/')
+            .next()
+            .is_some_and(|root| matches!(root, "std" | "core" | "alloc"))
+    {
         return None;
     }
 
