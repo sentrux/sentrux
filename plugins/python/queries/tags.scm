@@ -24,6 +24,9 @@
 (import_from_statement
   module_name: (dotted_name) @import.module) @import
 
+(import_from_statement
+  module_name: (relative_import) @import.module) @import
+
 (import_statement
   (dotted_name) @import.module) @import
 
