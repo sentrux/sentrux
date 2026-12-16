@@ -337,13 +337,39 @@ pub(super) fn process_func_def(
     func_set: &mut HashSet<(String, u32)>,
 ) {
     let node = match_node.unwrap_or(fallback_node);
+    // tree-sitter-dart puts a function's signature and body in sibling
+    // nodes (`function_signature` and `function_body`) instead of wrapping
+    // both in one definition node. The tags query captures the signature,
+    // so include the following body when one is present.
+    let dart_body = if pctx.lang == "dart" {
+        dart_function_body(node)
+    } else {
+        None
+    };
     let sl = node.start_position().row as u32 + 1;
     if func_set.insert((name.clone(), sl)) {
-        let el = node.end_position().row as u32 + 1;
+        let el = dart_body
+            .map(|body| body.end_position().row as u32 + 1)
+            .unwrap_or_else(|| node.end_position().row as u32 + 1);
         let ln = el - sl + 1;
-        let body = node.utf8_text(pctx.content).unwrap_or("");
+        let body = dart_body
+            .and_then(|body| {
+                std::str::from_utf8(&pctx.content[node.start_byte()..body.end_byte()]).ok()
+            })
+            .or_else(|| node.utf8_text(pctx.content).ok())
+            .unwrap_or("");
         let profile = crate::analysis::lang_registry::profile(pctx.lang);
-        let (cc, cog) = compute_complexity(node, pctx.content, profile);
+        let (cc, cog) = match dart_body {
+            Some(body_node) => {
+                let (sig_cc, sig_cog) = compute_complexity(node, pctx.content, profile);
+                let (body_cc, body_cog) = compute_complexity(body_node, pctx.content, profile);
+                (
+                    sig_cc.saturating_add(body_cc).saturating_sub(1),
+                    sig_cog.saturating_add(body_cog),
+                )
+            }
+            None => compute_complexity(node, pctx.content, profile),
+        };
         let pc = count_parameters(node, pctx.content, pctx.lang);
         let bh = hash_body(body, pctx.lang);
         let is_public = detect_visibility(node, body, profile);
@@ -359,6 +385,20 @@ pub(super) fn process_func_def(
             is_method: false,
         });
     }
+}
+
+/// Find the sibling `function_body` that completes a Dart function signature.
+fn dart_function_body<'a>(node: tree_sitter::Node<'a>) -> Option<tree_sitter::Node<'a>> {
+    let mut anchor = node;
+    while let Some(parent) = anchor.parent() {
+        if matches!(parent.kind(), "method_signature" | "declaration") {
+            anchor = parent;
+        } else {
+            break;
+        }
+    }
+    let next = anchor.next_named_sibling()?;
+    (next.kind() == "function_body").then_some(next)
 }
 
 pub(super) fn process_class_def(
