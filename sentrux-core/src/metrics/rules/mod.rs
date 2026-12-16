@@ -144,6 +144,14 @@ pub fn check_rules(
     let mut rules_checked = 0;
     let c = &config.constraints;
 
+    // Language-scoped constraints override the global limits for files/functions
+    // written in that language. Check the affected rules per file language instead
+    // of applying a single global threshold.
+    let cc_overridden = config.language.values().any(|lc| lc.constraints.max_cc.is_some());
+    let file_lines_overridden = config.language.values().any(|lc| lc.constraints.max_file_lines.is_some());
+    let fn_lines_overridden = config.language.values().any(|lc| lc.constraints.max_fn_lines.is_some());
+    let god_overridden = config.language.values().any(|lc| lc.constraints.no_god_files);
+
     // ── Constraint checks (each helper returns Option<RuleViolation>) ──
     let checks: [(&dyn Fn() -> Option<RuleViolation>, bool); 13] = [
         // Root cause gates
@@ -156,10 +164,10 @@ pub fn check_rules(
         // Specific engineering limits
         (&|| check_max_coupling(c, health), c.max_coupling_score.is_some()),
         (&|| check_max_cycles(c, health), c.max_cycles.is_some()),
-        (&|| check_max_cc(c, health), c.max_cc.is_some()),
-        (&|| check_max_file_lines(c, health), c.max_file_lines.is_some()),
-        (&|| check_max_fn_lines(c, health), c.max_fn_lines.is_some()),
-        (&|| check_no_god_files(c, health), c.no_god_files),
+        (&|| check_max_cc(c, health), !cc_overridden && c.max_cc.is_some()),
+        (&|| check_max_file_lines(c, health), !file_lines_overridden && c.max_file_lines.is_some()),
+        (&|| check_max_fn_lines(c, health), !fn_lines_overridden && c.max_fn_lines.is_some()),
+        (&|| check_no_god_files(c, health), !god_overridden && c.no_god_files),
         (&|| check_max_upward(c, arch), c.max_upward_violations.is_some()),
     ];
     for (check_fn, active) in &checks {
@@ -169,6 +177,19 @@ pub fn check_rules(
                 violations.push(v);
             }
         }
+    }
+
+    if cc_overridden || file_lines_overridden || fn_lines_overridden || god_overridden {
+        let (scoped_violations, scoped_checked) = check_language_scoped_constraints(
+            config,
+            health,
+            cc_overridden,
+            file_lines_overridden,
+            fn_lines_overridden,
+            god_overridden,
+        );
+        violations.extend(scoped_violations);
+        rules_checked += scoped_checked;
     }
 
     // ── Layer checks ──
@@ -185,6 +206,119 @@ pub fn check_rules(
 
     let passed = violations.iter().all(|v| v.severity != Severity::Error);
     RuleCheckResult { passed, violations, rules_checked }
+}
+
+/// Detect a file's language from its path using the same registry as the scanner.
+fn language_of_file(path: &str) -> String {
+    let lang = crate::analysis::scanner::common::detect_lang(Path::new(path));
+    if lang.is_empty() { "unknown".to_string() } else { lang }
+}
+
+/// Check constraints that have per-language overrides against each file/function's
+/// effective (language-merged) constraint set.
+fn check_language_scoped_constraints(
+    config: &RulesConfig,
+    health: &HealthReport,
+    check_cc: bool,
+    check_file_lines: bool,
+    check_fn_lines: bool,
+    check_god_files: bool,
+) -> (Vec<RuleViolation>, usize) {
+    use std::collections::BTreeMap;
+
+    let mut violations = Vec::new();
+    let mut rules_checked = 0;
+
+    if check_cc {
+        rules_checked += 1;
+        let mut groups: BTreeMap<(String, u32), Vec<String>> = BTreeMap::new();
+        for f in &health.all_function_ccs {
+            let lang = language_of_file(&f.file);
+            let limit = config.effective_constraints(&lang).max_cc;
+            if let Some(max_cc) = limit {
+                if f.value > max_cc {
+                    groups.entry((lang, max_cc)).or_default()
+                        .push(format!("{}:{} (cc={})", f.file, f.func, f.value));
+                }
+            }
+        }
+        for ((lang, max_cc), files) in groups {
+            violations.push(RuleViolation {
+                rule: "max_cc".into(),
+                severity: Severity::Error,
+                message: format!("{} function(s) exceed max cyclomatic complexity of {} for {}", files.len(), max_cc, lang),
+                files,
+            });
+        }
+    }
+
+    if check_file_lines {
+        rules_checked += 1;
+        let mut groups: BTreeMap<(String, u32), Vec<String>> = BTreeMap::new();
+        for f in &health.all_file_lines {
+            let lang = language_of_file(&f.path);
+            let limit = config.effective_constraints(&lang).max_file_lines;
+            if let Some(max_lines) = limit {
+                if f.value > max_lines as usize {
+                    groups.entry((lang, max_lines)).or_default()
+                        .push(format!("{} ({} lines)", f.path, f.value));
+                }
+            }
+        }
+        for ((lang, max_lines), files) in groups {
+            violations.push(RuleViolation {
+                rule: "max_file_lines".into(),
+                severity: Severity::Error,
+                message: format!("{} file(s) exceed max length of {} lines for {}", files.len(), max_lines, lang),
+                files,
+            });
+        }
+    }
+
+    if check_fn_lines {
+        rules_checked += 1;
+        let mut groups: BTreeMap<(String, u32), Vec<String>> = BTreeMap::new();
+        for f in &health.all_function_lines {
+            let lang = language_of_file(&f.file);
+            let limit = config.effective_constraints(&lang).max_fn_lines;
+            if let Some(max_lines) = limit {
+                if f.value > max_lines {
+                    groups.entry((lang, max_lines)).or_default()
+                        .push(format!("{}:{} ({} lines)", f.file, f.func, f.value));
+                }
+            }
+        }
+        for ((lang, max_lines), files) in groups {
+            violations.push(RuleViolation {
+                rule: "max_fn_lines".into(),
+                severity: Severity::Error,
+                message: format!("{} function(s) exceed max length of {} lines for {}", files.len(), max_lines, lang),
+                files,
+            });
+        }
+    }
+
+    if check_god_files {
+        rules_checked += 1;
+        let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for f in &health.god_files {
+            let lang = language_of_file(&f.path);
+            if config.effective_constraints(&lang).no_god_files {
+                groups.entry(lang).or_default()
+                    .push(format!("{} (fan-out={})", f.path, f.value));
+            }
+        }
+        for (lang, files) in groups {
+            violations.push(RuleViolation {
+                rule: "no_god_files".into(),
+                severity: Severity::Error,
+                message: format!("{} god file(s) found (fan-out > 15) for {}", files.len(), lang),
+                files,
+            });
+        }
+    }
+
+    (violations, rules_checked)
 }
 
 /// Check layer ordering: files in higher layers must not import files in lower layers.

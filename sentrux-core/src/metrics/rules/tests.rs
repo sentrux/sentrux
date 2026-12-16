@@ -12,7 +12,7 @@ mod tests {
     use crate::metrics::arch;
     use crate::metrics;
     use crate::core::types::ImportEdge;
-    use crate::core::types::FileNode;
+    use crate::core::types::{FileNode, FuncInfo, StructuralAnalysis};
     use crate::core::snapshot::Snapshot;
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -35,6 +35,32 @@ mod tests {
             inherit_graph: vec![], entry_points: vec![],
             exec_depth: HashMap::new(),
         }
+    }
+
+    fn file_with_cc(path: &str, cc: u32) -> FileNode {
+        let mut f = file(path);
+        f.sa = Some(StructuralAnalysis {
+            functions: Some(vec![FuncInfo {
+                n: "f".into(),
+                sl: 1,
+                el: 10,
+                ln: 10,
+                cc: Some(cc),
+                cog: None,
+                pc: None,
+                bh: None,
+                d: None,
+                co: None,
+                is_public: true,
+                is_method: false,
+            }]),
+            cls: None,
+            imp: None,
+            co: None,
+            tags: None,
+            comment_lines: None,
+        });
+        f
     }
 
     // ── TOML parsing ──
@@ -162,6 +188,62 @@ max_cycles = 5
 
         let result = check_rules(&config, &health, &arch_report, &edges);
         assert!(result.passed, "should pass: 0 cycles <= 5 max");
+    }
+
+    #[test]
+    fn per_language_max_cc_applies_only_to_matching_language() {
+        let config: RulesConfig = toml::from_str(r#"
+[constraints]
+max_cc = 20
+
+[language.python.constraints]
+max_cc = 10
+"#).unwrap();
+
+        let edges = vec![];
+        let snap = make_snapshot(edges.clone(), vec![
+            file_with_cc("app.py", 12),
+            file_with_cc("lib.rs", 12),
+        ]);
+        let health = metrics::compute_health(&snap);
+        let arch_report = arch::compute_arch(&snap);
+
+        let result = check_rules(&config, &health, &arch_report, &edges);
+        assert!(!result.passed, "python function should violate stricter max_cc");
+        let violations: Vec<_> = result.violations.iter()
+            .filter(|v| v.rule == "max_cc")
+            .collect();
+        assert_eq!(violations.len(), 1);
+        assert!(violations[0].files.iter().any(|f| f.contains("app.py")));
+        assert!(!violations[0].files.iter().any(|f| f.contains("lib.rs")));
+    }
+
+    #[test]
+    fn per_language_max_cc_can_be_more_lenient_than_global() {
+        let config: RulesConfig = toml::from_str(r#"
+[constraints]
+max_cc = 10
+
+[language.rust.constraints]
+max_cc = 20
+"#).unwrap();
+
+        let edges = vec![];
+        let snap = make_snapshot(edges.clone(), vec![
+            file_with_cc("app.py", 12),
+            file_with_cc("lib.rs", 15),
+        ]);
+        let health = metrics::compute_health(&snap);
+        let arch_report = arch::compute_arch(&snap);
+
+        let result = check_rules(&config, &health, &arch_report, &edges);
+        assert!(!result.passed, "python function should still fail global max_cc");
+        let violations: Vec<_> = result.violations.iter()
+            .filter(|v| v.rule == "max_cc")
+            .collect();
+        assert_eq!(violations.len(), 1);
+        assert!(violations[0].files.iter().any(|f| f.contains("app.py")));
+        assert!(!violations[0].files.iter().any(|f| f.contains("lib.rs")));
     }
 
     // ── Layer checks ──
