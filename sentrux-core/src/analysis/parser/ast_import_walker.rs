@@ -379,6 +379,13 @@ fn collect_scoped_paths(
 
     let kind = node.kind();
 
+    // Branch 0: `use path as alias` — the dependency is the unaliased path.
+    if kind == "use_as_clause" {
+        if let Some(path) = node.child_by_field_name("path") {
+            return collect_scoped_paths(path, content, config, depth + 1);
+        }
+    }
+
     // Branch 1: use_list — fan out into each child
     if !config.use_list_kind.is_empty() && kind == config.use_list_kind {
         let mut results = Vec::new();

@@ -383,6 +383,65 @@ mod tests {
     }
 
     #[test]
+    fn rust_single_item_use_resolves_to_parent_module() {
+        let tmp = std::env::temp_dir().join("sentrux_test_rust_single_use");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("src/svc")).unwrap();
+        std::fs::write(tmp.join("Cargo.toml"), "[package]\nname = \"sample\"").unwrap();
+
+        let files = vec![
+            make_file("top.rs", "src/svc/top.rs", "rust",
+                Some(StructuralAnalysis {
+                    functions: None, cls: None, co: None, tags: None, comment_lines: None,
+                    imp: Some(vec!["super/single/S".to_string()]),
+                }),
+            ),
+            make_file("single.rs", "src/svc/single.rs", "rust",
+                Some(StructuralAnalysis {
+                    functions: None, cls: None, co: None, tags: None, comment_lines: None,
+                    imp: Some(vec!["super/leaf_s/L".to_string()]),
+                }),
+            ),
+            make_file("leaf_s.rs", "src/svc/leaf_s.rs", "rust", None),
+        ];
+        let refs: Vec<&FileNode> = files.iter().collect();
+        let gr = build_graphs(&refs, Some(&tmp), 5);
+
+        assert!(gr.import_edges.iter().any(|e|
+            e.from_file == "src/svc/top.rs" && e.to_file == "src/svc/single.rs"),
+            "single-item use should resolve to single.rs, got {:?}", gr.import_edges);
+        assert!(gr.import_edges.iter().any(|e|
+            e.from_file == "src/svc/single.rs" && e.to_file == "src/svc/leaf_s.rs"),
+            "nested single-item use should resolve to leaf_s.rs, got {:?}", gr.import_edges);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn rust_external_single_item_use_does_not_match_local_file() {
+        let tmp = std::env::temp_dir().join("sentrux_test_rust_external_single_use");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("src")).unwrap();
+        std::fs::write(tmp.join("Cargo.toml"), "[package]\nname = \"sample\"").unwrap();
+
+        let files = vec![
+            make_file("main.rs", "src/main.rs", "rust",
+                Some(StructuralAnalysis {
+                    functions: None, cls: None, co: None, tags: None, comment_lines: None,
+                    imp: Some(vec!["anyhow/Result".to_string()]),
+                }),
+            ),
+            make_file("anyhow.rs", "src/anyhow.rs", "rust", None),
+        ];
+        let refs: Vec<&FileNode> = files.iter().collect();
+        let gr = build_graphs(&refs, Some(&tmp), 5);
+        assert_eq!(gr.import_edges.len(), 0,
+            "external crate item must not fall back to local anyhow.rs, got {:?}", gr.import_edges);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
     fn html_links_to_css() {
         let tmp = std::env::temp_dir().join("sentrux_test_html_css");
         let _ = std::fs::remove_dir_all(&tmp);
