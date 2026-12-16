@@ -70,6 +70,23 @@ import os.path
     }
 
     #[test]
+    fn python_relative_imports_are_extracted() {
+        let code = br#"
+from .b import x
+from ..config import y
+from . import helper
+"#;
+        let sa = parse_bytes(code, "python").expect("python parse failed");
+        let imp = sa.imp.expect("no imports");
+        assert!(imp.iter().any(|i| i == ".b"),
+            "expected '.b', got {:?}", imp);
+        assert!(imp.iter().any(|i| i == "..config"),
+            "expected '..config', got {:?}", imp);
+        assert!(imp.iter().any(|i| i == "."),
+            "expected '.' for package-level relative import, got {:?}", imp);
+    }
+
+    #[test]
     fn oracle_javascript() {
         let code = br#"
 import React from 'react';
