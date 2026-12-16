@@ -828,7 +828,7 @@ fn resolve_module_import(
     specifier: &str,
     file_dir: &Path,
     env: &ResolveEnv<'_>,
-    _lang: &str,
+    lang: &str,
 ) -> Option<String> {
     if specifier.is_empty() {
         return None;
@@ -859,6 +859,20 @@ fn resolve_module_import(
     if specifier.contains('/') {
         if let Some(found) = try_suffix_resolve(specifier, env, file_dir_str, file_dir) {
             return Some(found);
+        }
+
+        // Rust path-based imports may include the imported item as their last
+        // segment (e.g. `use super::single::S` or `use crate::foo::Bar`). The
+        // module file is the parent path, so retry without the item segment.
+        let profile = crate::analysis::lang_registry::profile(lang);
+        if profile.semantics.import_ast.path_separator == "::" {
+            if let Some((parent, _)) = specifier.rsplit_once('/') {
+                if !parent.is_empty() {
+                    if let Some(found) = try_suffix_resolve(parent, env, file_dir_str, file_dir) {
+                        return Some(found);
+                    }
+                }
+            }
         }
 
         // Previously fell back to parent module when submodule didn't resolve,

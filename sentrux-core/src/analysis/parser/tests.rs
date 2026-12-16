@@ -193,6 +193,25 @@ fn main() {}
     }
 
     #[test]
+    fn rust_use_as_alias_extracts_module_path() {
+        let code = br#"
+use super::single::S;
+use super::single::S as Alias;
+use super::{braced::B, nested::inner::{N, N2}};
+
+fn main() {}
+"#;
+        let sa = parse_bytes(code, "rust").expect("rust parse failed");
+        let imports = sa.imp.expect("expected imports");
+        assert!(imports.iter().any(|i| i == "super/single/S"),
+            "missing single-item use path, got {:?}", imports);
+        assert!(imports.iter().any(|i| i == "super/braced/B"),
+            "missing nested braced use path, got {:?}", imports);
+        assert!(!imports.iter().any(|i| i.contains(" as ")),
+            "aliases must not leak into import paths, got {:?}", imports);
+    }
+
+    #[test]
     fn oracle_go() {
         let code = br#"
 package main
