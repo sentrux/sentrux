@@ -67,7 +67,7 @@ curl -fsSL https://raw.githubusercontent.com/sentrux/sentrux/main/install.sh | s
 curl -L -o sentrux.exe https://github.com/sentrux/sentrux/releases/latest/download/sentrux-windows-x86_64.exe
 ```
 
-Pure Rust。単一バイナリ。ランタイム依存なし。tree-sitterプラグインで**52言語**対応。**macOS**、**Linux**、**Windows**対応。
+Pure Rust。単一バイナリ。tree-sitterプラグインで**52言語**対応。**macOS**、**Linux**、**Windows**対応。
 
 **実行する**
 
