@@ -215,7 +215,10 @@ fn compute_rules_check(
 ) -> Option<crate::metrics::rules::checks::RuleCheckResult> {
     let root_path = std::path::Path::new(root);
     let config = crate::metrics::rules::RulesConfig::try_load(root_path)?;
-    Some(crate::metrics::rules::check_rules(&config, health, arch, &snap.import_graph))
+    let files = crate::metrics::rules::snapshot_file_paths(snap);
+    Some(crate::metrics::rules::check_rules_with_files(
+        &config, health, arch, &snap.import_graph, &files,
+    ))
 }
 
 /// Drain any queued commands, keeping only the latest. [ref:b9f45231]

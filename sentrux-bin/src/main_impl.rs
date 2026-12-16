@@ -453,7 +453,14 @@ fn run_check(path: &str) -> i32 {
 
     let health = metrics::compute_health(&result.snapshot);
     let arch_report = metrics::arch::compute_arch(&result.snapshot);
-    let check = metrics::rules::check_rules(&config, &health, &arch_report, &result.snapshot.import_graph);
+    let files = metrics::rules::snapshot_file_paths(&result.snapshot);
+    let check = metrics::rules::check_rules_with_files(
+        &config,
+        &health,
+        &arch_report,
+        &result.snapshot.import_graph,
+        &files,
+    );
 
     print_check_results(&check, &health, &arch_report)
 }
@@ -472,6 +479,9 @@ fn print_check_results(
         println!("✓ All rules pass");
         0
     } else {
+        let error_count = check.violations.iter()
+            .filter(|v| v.severity == metrics::rules::Severity::Error)
+            .count();
         for v in &check.violations {
             let icon = match v.severity {
                 metrics::rules::Severity::Error => "✗",
@@ -482,8 +492,13 @@ fn print_check_results(
                 println!("    {f}");
             }
         }
-        println!("\n✗ {} violation(s) found", check.violations.len());
-        1
+        if error_count > 0 {
+            println!("\n✗ {} violation(s) found", check.violations.len());
+            1
+        } else {
+            println!("\n⚠ {} warning(s) found", check.violations.len());
+            0
+        }
     }
 }
 
