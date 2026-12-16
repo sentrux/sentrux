@@ -97,6 +97,11 @@ pub(crate) fn resolve_path_imports_ref(files: &[&FileNode], scan_root: Option<&P
     let t_project_map = t0.elapsed();
 
     let suffix_index = build_module_suffix_index(&known_files, scan_root, &project_map);
+    let file_langs: HashMap<&str, &str> = files
+        .iter()
+        .filter(|f| !f.is_dir)
+        .map(|f| (f.path.as_str(), f.lang.as_str()))
+        .collect();
 
     // Load path aliases from two sources:
     // 1. Config files (tsconfig.json paths) — declared in plugin.toml
@@ -108,7 +113,9 @@ pub(crate) fn resolve_path_imports_ref(files: &[&FileNode], scan_root: Option<&P
     }
     let t_suffix = t0.elapsed();
 
-    let edges = resolve_tier2_imports(files, &known_files, &project_map, &suffix_index, &exts, &path_aliases);
+    let edges = resolve_tier2_imports(
+        files, &known_files, &project_map, &suffix_index, &exts, &path_aliases, &file_langs,
+    );
     let t_total = t0.elapsed();
 
     eprintln!(
@@ -158,6 +165,7 @@ fn resolve_tier2_imports(
     suffix_index: &SuffixIndex<'_>,
     exts: &[&str],
     path_aliases: &HashMap<String, Vec<PathAlias>>,
+    file_langs: &HashMap<&str, &str>,
 ) -> Vec<ImportEdge> {
     let stats = ResolutionStats::new();
     let idx = ResolutionIndex { known_files, project_map, suffix_index };
@@ -173,6 +181,7 @@ fn resolve_tier2_imports(
             let profile = crate::analysis::lang_registry::profile(&file.lang);
             let env = ResolveEnv {
                 suffix_index, known_files, exts,
+                file_langs,
                 directory_is_package: profile.semantics.project.directory_is_package,
             };
             let file_dir = Path::new(&file.path).parent().unwrap_or(Path::new(""));
@@ -828,7 +837,7 @@ fn resolve_module_import(
     specifier: &str,
     file_dir: &Path,
     env: &ResolveEnv<'_>,
-    _lang: &str,
+    lang: &str,
 ) -> Option<String> {
     if specifier.is_empty() {
         return None;
@@ -857,7 +866,7 @@ fn resolve_module_import(
     let file_dir_str = file_dir.to_str().unwrap_or("");
 
     if specifier.contains('/') {
-        if let Some(found) = try_suffix_resolve(specifier, env, file_dir_str, file_dir) {
+        if let Some(found) = try_suffix_resolve(specifier, env, file_dir_str, file_dir, lang) {
             return Some(found);
         }
 
