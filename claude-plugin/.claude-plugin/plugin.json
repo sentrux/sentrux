@@ -1,7 +1,7 @@
 {
   "name": "sentrux",
-  "version": "0.3.12",
-  "description": "Live codebase visualization and structural quality gate — 14 health dimensions graded A-F, dependency analysis, and architecture governance via MCP",
+  "version": "0.5.7",
+  "description": "Live codebase visualization and structural quality gate — one 0-10000 quality signal with five root-cause scores, dependency analysis, and architecture governance via MCP",
   "author": {
     "name": "yjing",
     "email": "yjing@sentrux.dev"

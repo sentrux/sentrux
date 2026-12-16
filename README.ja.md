@@ -200,7 +200,7 @@ Agent: session_end()
       summary: "Quality degraded during this session" }
 ```
 
-9ツール：`scan` · `health` · `session_start` · `session_end` · `rescan` · `check_rules` · `evolution` · `dsm` · `test_gaps`
+9ツール：`scan` · `health` · `session_start` · `session_end` · `rescan` · `check_rules` · `git_stats` · `dsm` · `test_gaps`
 
 ## ルールエンジン
 
