@@ -525,4 +525,52 @@ func hello():
         eprintln!("[gdscript] imports: {:?}", imp);
         assert!(imp.len() >= 2, "expected at least 2 imports from preload/load, got {:?}", imp);
     }
+
+    #[test]
+    fn dart_function_definition_captures_body() {
+        let code = br#"
+void greet(String name) {
+  if (name.isEmpty) {
+    print(name);
+  }
+}
+class Cat {
+  void meow() {
+    print('m');
+  }
+}
+"#;
+        let sa = parse_bytes(code, "dart").expect("dart parse failed");
+        let functions = sa.functions.as_ref().expect("functions missing");
+        let greet = functions
+            .iter()
+            .find(|f| f.n == "greet")
+            .expect("greet function missing");
+        assert!(
+            greet.ln >= 5,
+            "function node must include the body, got span {}..{} ({} lines)",
+            greet.sl,
+            greet.el,
+            greet.ln
+        );
+        assert!(
+            greet.cc.is_some_and(|cc| cc > 1),
+            "complexity must count branches inside the function body, got {:?}",
+            greet.cc
+        );
+        assert!(greet.bh.is_some_and(|h| h != 0), "body hash should be populated");
+
+        let meow = functions
+            .iter()
+            .find(|f| f.n == "meow")
+            .expect("meow method missing");
+        assert!(
+            meow.ln >= 3,
+            "class method node must include the body, got span {}..{} ({} lines)",
+            meow.sl,
+            meow.el,
+            meow.ln
+        );
+        assert!(meow.bh.is_some_and(|h| h != 0), "method body hash should be populated");
+    }
 }
