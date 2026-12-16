@@ -213,8 +213,8 @@ mod tests {
     }
 
     #[test]
-    fn rust_std_io_no_false_match_to_project_io() {
-        let tmp = std::env::temp_dir().join("sentrux_test_std_io_collision");
+    fn rust_std_paths_never_match_project_files() {
+        let tmp = std::env::temp_dir().join("sentrux_test_std_paths");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
 
@@ -222,50 +222,26 @@ mod tests {
             make_file("main.rs", "src/main.rs", "rust",
                 Some(StructuralAnalysis {
                     functions: None, cls: None,
-                    imp: Some(vec!["std/io".to_string()]),
+                    imp: Some(vec![
+                        "std/process".to_string(),
+                        "std/io".to_string(),
+                        "core/option".to_string(),
+                        "alloc/vec".to_string(),
+                    ]),
                     co: None, tags: None, comment_lines: None,
                 }),
             ),
+            make_file("process.rs", "src/process.rs", "rust", None),
             make_file("io.rs", "src/io.rs", "rust", None),
+            make_file("option.rs", "src/option.rs", "rust", None),
+            make_file("vec.rs", "src/vec.rs", "rust", None),
         ];
 
         let refs: Vec<&FileNode> = files.iter().collect();
         let gr = build_graphs(&refs, Some(&tmp), 5);
-        assert_eq!(gr.import_edges.len(), 1,
-            "unique io.rs match is acceptable for ambiguous std::io");
-
-        let files2 = vec![
-            make_file("test_main.rs", "tests/test_main.rs", "rust",
-                Some(StructuralAnalysis {
-                    functions: None, cls: None,
-                    imp: Some(vec!["std/io".to_string()]),
-                    co: None, tags: None, comment_lines: None,
-                }),
-            ),
-            make_file("io.rs", "src/io.rs", "rust", None),
-        ];
-
-        let refs2: Vec<&FileNode> = files2.iter().collect();
-        let gr2 = build_graphs(&refs2, Some(&tmp), 5);
-        assert_eq!(gr2.import_edges.len(), 1,
-            "unique io.rs from different dir still matches via suffix-index");
-
-        let files3 = vec![
-            make_file("test_main.rs", "tests/test_main.rs", "rust",
-                Some(StructuralAnalysis {
-                    functions: None, cls: None,
-                    imp: Some(vec!["std/io".to_string()]),
-                    co: None, tags: None, comment_lines: None,
-                }),
-            ),
-            make_file("io.rs", "src/io.rs", "rust", None),
-            make_file("io.rs", "lib/io.rs", "rust", None),
-        ];
-
-        let refs3: Vec<&FileNode> = files3.iter().collect();
-        let gr3 = build_graphs(&refs3, Some(&tmp), 5);
-        assert_eq!(gr3.import_edges.len(), 0,
-            "ambiguous io (2 candidates, no dir-relative) must NOT create edge");
+        assert_eq!(gr.import_edges.len(), 0,
+            "std/core/alloc imports must not resolve to project files, got {:?}",
+            gr.import_edges);
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
