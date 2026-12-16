@@ -426,15 +426,20 @@ fn run_check(path: &str) -> i32 {
     let root = std::path::Path::new(path);
     if !root.is_dir() {
         eprintln!("Error: not a directory: {path}");
-        return 1;
+        return 2;
     }
 
-    let config = match metrics::rules::RulesConfig::try_load(root) {
-        Some(c) => c,
-        None => {
-            eprintln!("No .sentrux/rules.toml found in {path}");
-            eprintln!("Create one to define architectural constraints.");
-            return 1;
+    let rules_path = root.join(".sentrux").join("rules.toml");
+    if !rules_path.exists() {
+        eprintln!("No .sentrux/rules.toml found in {path}");
+        eprintln!("Create one to define architectural constraints.");
+        return 2;
+    }
+    let config = match metrics::rules::RulesConfig::load(&rules_path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 2;
         }
     };
 
@@ -447,9 +452,20 @@ fn run_check(path: &str) -> i32 {
         Ok(r) => r,
         Err(e) => {
             eprintln!("Scan failed: {e}");
-            return 1;
+            return 2;
         }
     };
+
+    let parsed_files = core::snapshot::flatten_files_ref(&result.snapshot.root)
+        .iter()
+        .filter(|file| file.sa.is_some())
+        .count();
+    if parsed_files == 0 {
+        eprintln!(
+            "Error: no source files could be parsed in {path} — language plugins or grammars may be missing."
+        );
+        return 2;
+    }
 
     let health = metrics::compute_health(&result.snapshot);
     let arch_report = metrics::arch::compute_arch(&result.snapshot);
@@ -459,6 +475,7 @@ fn run_check(path: &str) -> i32 {
 }
 
 /// Print check results and return exit code (0 = pass, 1 = violations).
+/// Callers return 2 for errors that prevented the check from running.
 fn print_check_results(
     check: &metrics::rules::RuleCheckResult,
     health: &metrics::HealthReport,
@@ -1040,4 +1057,44 @@ fn ensure_grammars_installed() {
         eprintln!("  URL: {url}");
     }
     eprintln!();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_check;
+
+    fn temp_repo(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sentrux_check_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn missing_rules_file_returns_could_not_check() {
+        let dir = temp_repo("missing_rules");
+        let code = run_check(dir.to_str().unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn invalid_rules_file_returns_could_not_check() {
+        let dir = temp_repo("invalid_rules");
+        std::fs::create_dir_all(dir.join(".sentrux")).unwrap();
+        std::fs::write(dir.join(".sentrux/rules.toml"), "[constraints]\nmax_coupling = \"B\"\n").unwrap();
+        let code = run_check(dir.to_str().unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn empty_repo_with_no_parsed_files_returns_could_not_check() {
+        let dir = temp_repo("no_parsed_files");
+        std::fs::create_dir_all(dir.join(".sentrux")).unwrap();
+        std::fs::write(dir.join(".sentrux/rules.toml"), "[constraints]\nmax_cycles = 0\n").unwrap();
+        let code = run_check(dir.to_str().unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(code, 2);
+    }
 }

@@ -74,7 +74,7 @@ Pures Rust. Einzelne Binary. Keine Laufzeitabhängigkeiten. **52 Sprachen** via 
 ```bash
 sentrux                    # GUI öffnen — Live-Treemap deines Projekts
 sentrux /path/to/project   # GUI öffnen und bestimmtes Verzeichnis scannen
-sentrux check .            # Regeln prüfen (CI-freundlich, Exit-Code 0 oder 1)
+sentrux check .            # Regeln prüfen (CI-freundlich, Exit-Code 0 bestehen, 1 Verstöße, 2 nicht prüfbar)
 sentrux gate --save .      # Baseline vor Agent-Sitzung speichern
 sentrux gate .             # Danach vergleichen — Degradation erkennen
 ```

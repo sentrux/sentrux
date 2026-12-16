@@ -74,7 +74,7 @@ Pure Rust。単一バイナリ。ランタイム依存なし。tree-sitterプラ
 ```bash
 sentrux                    # GUIを開く——プロジェクトのライブtreemap
 sentrux /path/to/project   # GUIを開き指定ディレクトリをスキャン
-sentrux check .            # ルールチェック（CI対応、終了コード0または1）
+sentrux check .            # ルールチェック（CI対応、終了コード0成功・1違反・2実行不可）
 sentrux gate --save .      # エージェントセッション前にベースラインを保存
 sentrux gate .             # セッション後に比較——退行を検出
 ```

@@ -74,7 +74,7 @@ curl -L -o sentrux.exe https://github.com/sentrux/sentrux/releases/latest/downlo
 ```bash
 sentrux                    # 打开 GUI——项目的实时 treemap
 sentrux /path/to/project   # 打开 GUI 扫描指定目录
-sentrux check .            # 检查规则（CI 友好，退出码 0 或 1）
+sentrux check .            # 检查规则（CI 友好，退出码 0 通过、1 违规、2 无法检查）
 sentrux gate --save .      # Agent 会话前保存基线
 sentrux gate .             # 会话后比较——拦截退化
 ```
