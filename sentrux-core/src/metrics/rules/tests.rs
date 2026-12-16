@@ -274,6 +274,59 @@ to = "src/scanner.rs"
         assert!(boundary_violations.is_empty());
     }
 
+    #[test]
+    fn unmatched_layer_and_boundary_patterns_warn() {
+        let config: RulesConfig = toml::from_str(r#"
+[[layers]]
+name = "app"
+paths = ["src/*"]
+order = 0
+
+[[layers]]
+name = "missing"
+paths = ["typo/*"]
+order = 1
+
+[[boundaries]]
+from = "ghost/*"
+to = "src/*"
+"#).unwrap();
+
+        let files = vec!["src/app.rs".to_string()];
+        let edges = vec![];
+        let snap = make_snapshot(edges.clone(), vec![file("src/app.rs")]);
+        let health = metrics::compute_health(&snap);
+        let arch_report = arch::compute_arch(&snap);
+        let result = check_rules_with_files(&config, &health, &arch_report, &edges, &files);
+
+        assert!(result.passed, "coverage warnings should not fail the gate");
+        let warnings: Vec<_> = result.violations.iter()
+            .filter(|v| v.severity == Severity::Warning)
+            .collect();
+        assert!(warnings.iter().any(|v| v.rule == "layer_pattern" && v.message.contains("typo/*")));
+        assert!(warnings.iter().any(|v| v.rule == "boundary_pattern" && v.message.contains("ghost/*")));
+        assert!(!warnings.iter().any(|v| v.message.contains("src/*")));
+    }
+
+    #[test]
+    fn single_layer_warns() {
+        let config: RulesConfig = toml::from_str(r#"
+[[layers]]
+name = "only"
+paths = ["src/*"]
+"#).unwrap();
+
+        let files = vec!["src/app.rs".to_string()];
+        let edges = vec![];
+        let snap = make_snapshot(edges.clone(), vec![file("src/app.rs")]);
+        let health = metrics::compute_health(&snap);
+        let arch_report = arch::compute_arch(&snap);
+        let result = check_rules_with_files(&config, &health, &arch_report, &edges, &files);
+
+        assert!(result.passed);
+        assert!(result.violations.iter().any(|v| v.rule == "layer_coverage" && v.severity == Severity::Warning));
+    }
+
     // ── Empty rules pass everything ──
 
     #[test]

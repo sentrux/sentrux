@@ -11,6 +11,7 @@
 use super::arch::ArchReport;
 use super::types::HealthReport;
 use crate::core::types::ImportEdge;
+use crate::core::snapshot::Snapshot;
 pub mod checks;
 #[cfg(test)]
 mod tests;
@@ -132,11 +133,43 @@ impl RulesConfig {
 
 /// Check all rules against current health and architecture reports.
 /// Orchestrates per-rule helpers from `rules_checks` module.
+///
+/// This wrapper derives the scanned file list from the import edges. Prefer
+/// `check_rules_with_files` when a snapshot is available so coverage warnings
+/// can see files without import edges too.
 pub fn check_rules(
     config: &RulesConfig,
     health: &HealthReport,
     arch: &ArchReport,
     edges: &[ImportEdge],
+) -> RuleCheckResult {
+    let mut files = Vec::new();
+    for edge in edges {
+        if !files.contains(&edge.from_file) {
+            files.push(edge.from_file.clone());
+        }
+        if !files.contains(&edge.to_file) {
+            files.push(edge.to_file.clone());
+        }
+    }
+    check_rules_with_files(config, health, arch, edges, &files)
+}
+
+/// Return all scanned file paths from a snapshot, for rules coverage checks.
+pub fn snapshot_file_paths(snapshot: &Snapshot) -> Vec<String> {
+    crate::core::snapshot::flatten_files_ref(&snapshot.root)
+        .into_iter()
+        .map(|file| file.path.clone())
+        .collect()
+}
+
+/// Check all rules and warn about layer/boundary patterns that match no scanned file.
+pub fn check_rules_with_files(
+    config: &RulesConfig,
+    health: &HealthReport,
+    arch: &ArchReport,
+    edges: &[ImportEdge],
+    files: &[String],
 ) -> RuleCheckResult {
     use self::checks::*;
 
@@ -181,6 +214,49 @@ pub fn check_rules(
     for boundary in &config.boundaries {
         rules_checked += 1;
         violations.extend(check_boundary(boundary, edges));
+    }
+
+    // ── Coverage warnings ──
+    if config.layers.len() == 1 {
+        violations.push(RuleViolation {
+            rule: "layer_coverage".into(),
+            severity: Severity::Warning,
+            message: format!(
+                "Layer '{}' is the only layer defined; layer direction needs at least two layers to compare",
+                config.layers[0].name
+            ),
+            files: vec![],
+        });
+    }
+    for layer in &config.layers {
+        for pattern in &layer.paths {
+            if !files.iter().any(|file| glob_match(pattern, file)) {
+                violations.push(RuleViolation {
+                    rule: "layer_pattern".into(),
+                    severity: Severity::Warning,
+                    message: format!(
+                        "Layer '{}' pattern '{}' matches no scanned file; this pattern can never trigger",
+                        layer.name, pattern
+                    ),
+                    files: vec![],
+                });
+            }
+        }
+    }
+    for boundary in &config.boundaries {
+        for (side, pattern) in [("from", &boundary.from), ("to", &boundary.to)] {
+            if !files.iter().any(|file| glob_match(pattern, file)) {
+                violations.push(RuleViolation {
+                    rule: "boundary_pattern".into(),
+                    severity: Severity::Warning,
+                    message: format!(
+                        "Boundary rule '{side}' pattern '{}' matches no scanned file; this pattern can never trigger",
+                        pattern
+                    ),
+                    files: vec![],
+                });
+            }
+        }
     }
 
     let passed = violations.iter().all(|v| v.severity != Severity::Error);

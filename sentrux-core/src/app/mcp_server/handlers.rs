@@ -317,7 +317,10 @@ fn handle_check_rules(_args: &Value, tier: &Tier, state: &mut McpState) -> Resul
         false
     };
 
-    let result = crate::metrics::rules::check_rules(&config, h, a, &snap.import_graph);
+    let files = crate::metrics::rules::snapshot_file_paths(snap);
+    let result = crate::metrics::rules::check_rules_with_files(
+        &config, h, a, &snap.import_graph, &files,
+    );
 
     let mut response = json!({
         "pass": result.passed,
