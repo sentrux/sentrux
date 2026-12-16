@@ -261,6 +261,13 @@ mod tests {
         let _ = (loaded, errors);
     }
 
+    #[test]
+    fn markdown_plugin_uses_inline_grammar_symbol() {
+        let toml = include_str!("../../../../plugins/markdown/plugin.toml");
+        let manifest: PluginManifest = toml::from_str(toml).unwrap();
+        assert_eq!(manifest.grammar.symbol_name.as_deref(), Some("markdown_inline"));
+    }
+
     /// Diagnostic: dump all node types for grammars that fail to load.
     /// Run: cargo test dump_failing_grammar_nodes -- --ignored --nocapture
     #[test]
