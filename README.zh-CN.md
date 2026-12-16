@@ -67,7 +67,7 @@ curl -fsSL https://raw.githubusercontent.com/sentrux/sentrux/main/install.sh | s
 curl -L -o sentrux.exe https://github.com/sentrux/sentrux/releases/latest/download/sentrux-windows-x86_64.exe
 ```
 
-纯 Rust 实现。单一二进制文件。无运行时依赖。通过 tree-sitter 支持 **52 种语言**。支持 **macOS**、**Linux** 和 **Windows**。
+纯 Rust 实现。单一二进制文件。通过 tree-sitter 支持 **52 种语言**。支持 **macOS**、**Linux** 和 **Windows**。
 
 **运行**
 

@@ -66,7 +66,7 @@ curl -fsSL https://raw.githubusercontent.com/sentrux/sentrux/main/install.sh | s
 curl -L -o sentrux.exe https://github.com/sentrux/sentrux/releases/latest/download/sentrux-windows-x86_64.exe
 ```
 
-Pure Rust. Single binary. No runtime dependencies. **52 languages** via tree-sitter plugins. Runs on **macOS**, **Linux**, and **Windows**.
+Pure Rust. Single binary. **52 languages** via tree-sitter plugins. Runs on **macOS**, **Linux**, and **Windows**.
 
 **Run it**
 
@@ -120,6 +120,17 @@ brew update && brew upgrade sentrux
 WGPU_BACKEND=vulkan sentrux    # force Vulkan
 WGPU_BACKEND=gl sentrux        # force OpenGL
 ```
+
+<br>
+
+## Network and telemetry
+
+sentrux is a single binary, but two optional operations invoke `curl` (and `tar`):
+
+- **Language grammars.** On startup, if any bundled grammar file is missing from `~/.sentrux/plugins`, sentrux downloads the version-matched grammar bundle from GitHub Releases (`grammars-<platform>.tar.gz`) using `curl` and extracts it with `tar` (~30 MB). Set `SENTRUX_SKIP_GRAMMAR_DOWNLOAD=1` to skip this download, for example in offline CI.
+- **Update check and anonymous usage telemetry.** At most once every 24 hours, sentrux sends an HTTPS request to `https://api.sentrux.dev/version` using `curl`. It includes the current version, platform, run mode, plugin count, license tier, and aggregate counters (scans, MCP tool calls, gate runs, files in the last scan, and last quality score). No source code, file paths, or project names are sent. Disable it with `sentrux analytics off` (which writes `~/.sentrux/telemetry_opt_out`); `sentrux analytics on` re-enables it.
+
+For fully offline use, set `SENTRUX_SKIP_GRAMMAR_DOWNLOAD=1` and run `sentrux analytics off`.
 
 <br>
 
