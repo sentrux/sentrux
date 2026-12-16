@@ -768,7 +768,9 @@ fn detect_cycles(edges: &[ImportEdge]) -> Vec<Vec<String>> {
     tarjan_sccs(&nodes, &adj)
 }
 
-/// Seed nodes for depth: entry points, or root nodes (fan-in = 0).
+/// Seed nodes for depth: entry points plus root nodes (fan-in = 0).
+/// Entry points alone miss dependency chains in other languages or subsystems
+/// that are not reachable from a detected entry point but do start at a root.
 fn find_depth_seeds<'a>(
     edges: &'a [ImportEdge],
     entry_points: &'a [EntryPoint],
@@ -793,11 +795,9 @@ fn find_depth_seeds<'a>(
             }
         }
     }
-    if seeds.is_empty() {
-        for &node in &all_nodes {
-            if !has_incoming.contains(node) {
+    for &node in &all_nodes {
+        if !has_incoming.contains(node) && !seeds.contains(&node) {
                 seeds.push(node);
-            }
         }
     }
     (seeds, adj, all_nodes)
